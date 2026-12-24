@@ -46,6 +46,19 @@ button:hover{background:#fff}
 .open.swap #card{transform:translate(-50%,140%) rotate(2deg);opacity:0}
 #sub{margin:.35em 0 0;font-size:17px;line-height:1.35}
 .say{margin:0;font-size:clamp(21px,2.6vw,28px);line-height:1.18}
+#doors button{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#tsk{position:fixed;z-index:5;left:0;top:0;width:0;height:0;pointer-events:none;visibility:hidden}
+#tsk.on{visibility:visible;animation:tskout .35s 2.15s both}
+#tsk .f{position:absolute;left:-60px;top:-78px;width:120px;text-align:center;font-size:92px;line-height:1.15;transform-origin:50% 92%;filter:drop-shadow(0 6px 8px #1a062a80)}
+#tsk.on .f{animation:tskin .28s cubic-bezier(.2,1.6,.4,1) both,wag .44s .22s ease-in-out 4 both}
+#tsk .w{position:absolute;left:calc(-130px + var(--w,0px));width:260px;top:34px;display:flex;justify-content:center;gap:7px}
+#tsk i{font:400 24px/1 Caprasimo,Georgia,serif;background:#fff6f4;color:#741a34;padding:7px 11px 9px;border-radius:14px;box-shadow:0 3px 8px #1a062a66;opacity:0}
+#tsk.on i{animation:tskin .3s cubic-bezier(.2,1.6,.4,1) both}#tsk.on i:nth-child(1){animation-delay:.28s}#tsk.on i:nth-child(2){animation-delay:.72s}#tsk.on i:nth-child(3){animation-delay:1.16s}
+@media(max-width:520px){#tsk .f{font-size:74px;top:-62px}#tsk i{font-size:20px;padding:6px 9px 8px}#tsk .w{gap:5px;top:28px}}
+@keyframes tskin{from{opacity:0;scale:.2}to{opacity:1;scale:1}}
+@keyframes tskout{to{opacity:0}}
+@keyframes wag{0%,100%{rotate:0deg}25%{rotate:-24deg}75%{rotate:24deg}}
+@media(prefers-reduced-motion:reduce){#tsk.on .f,#tsk.on i{animation:none;opacity:1}}
 #note{position:fixed;z-index:4;left:50%;bottom:26px;transform:translate(-50%,20px);background:var(--plum);color:#fff;padding:12px 20px;border-radius:24px;opacity:0;transition:.3s;pointer-events:none;text-align:center;width:max-content;max-width:calc(100% - 32px)}
 #note.on{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -63,6 +76,7 @@ button:hover{background:#fff}
   <section id="card" aria-live="polite"><p class="when" id="when"></p><p class="say" id="say"></p><p id="sub" hidden></p><button id="more" hidden>One more inside</button></section>
 </main>
 <div id="note" role="status"></div>
+<div id="tsk" aria-hidden="true"><span class="f">☝️</span><span class="w"><i>Tsk</i><i>tsk</i><i>tsk!</i></span></div>
 <button id="tune" aria-pressed="true"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 17.5V5.2L19 3v12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><ellipse cx="6.4" cy="17.6" rx="3" ry="2.4" fill="currentColor"/><ellipse cx="16.4" cy="15.2" rx="3" ry="2.4" fill="currentColor"/><path class="off" d="M3 3l18 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
 
 
@@ -96,14 +110,15 @@ const DAYS = [
 const $ = id => document.getElementById(id), root = document.body.classList;
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const local = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-const midnight = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const WAKE = 6; // a new day starts at 6 in the morning, on the viewer's own clock
+const midnight = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() - (n.getHours() < WAKE ? 1 : 0)); };
 const nice = d => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 DAYS.forEach((d, i) => { d.i = i; d.at = local(d.date); d.n = d.at.getDate(); d.mon = d.at.getMonth() ? 'Dec' : 'Jan'; });
 
 let opened = new Set();
 try { opened = new Set(JSON.parse(localStorage.getItem('advent-opened') || '[]')); } catch {}
 const remember = () => { try { localStorage.setItem('advent-opened', JSON.stringify([...opened])); } catch {} };
-const unlocked = d => d.at <= midnight();
+const unlocked = d => opened.has(d.date) || d.at <= midnight();
 const todayDoor = () => DAYS.find(d => +d.at === +midnight());
 let noteT;
 function note(s) { $('note').textContent = s; $('note').classList.add('on'); clearTimeout(noteT); noteT = setTimeout(() => $('note').classList.remove('on'), 3200); }
@@ -177,7 +192,9 @@ const music = (() => {
   document.addEventListener('visibilitychange', () => { if (ctx) document.hidden || !on ? ctx.suspend() : ctx.resume(); });
   $('tune').onclick = e => { e.stopPropagation(); if (on && ctx?.state === 'running') { on = false; ctx.suspend(); hush?.pause(); } else { on = true; wake(); } try { localStorage.setItem('advent-sound', on ? 'on' : 'off'); } catch {} show(); };
   for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(ev, e => { if (on && ctx?.state !== 'running' && !e.target.closest?.('#tune')) wake(); }, true); show();
-  return { play(name, wait = .4) { want = name; if (on && !ctx) { wake(); if (now && now.name === name) return; } if (ctx && now?.name !== name) begin(name, wait); } };
+  // three tongue clicks for a door that isn't due, after the small slap of the paper shutting
+  function tsk() { if (!on || ctx?.state !== 'running') return; const t0 = ctx.currentTime + .01, hit = (t, f, q, len, v) => { const n = Math.ceil(ctx.sampleRate * len), bf = ctx.createBuffer(1, n, ctx.sampleRate), d = bf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / n * 7) * Math.min(1, i / 20); const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = bf; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; g.gain.value = v; s.connect(b); b.connect(g); g.connect(ctx.destination); s.start(t); }; hit(t0, 420, .8, .09, .9); [.3, .74, 1.18].forEach((x, i) => { hit(t0 + x, 5200, 1.1, .05, .8); hit(t0 + x + .018, 2300 - i * 120, 2.4, .045, 1.5); }); }
+  return { tsk, play(name, wait = .4) { want = name; if (on && !ctx) { wake(); if (now && now.name === name) return; } if (ctx && now?.name !== name) begin(name, wait); } };
 })();
 if (window.__manual) window.__band = { band, TUNES };
 
@@ -352,8 +369,8 @@ async function start(THREE) {
     const halo = glow('#ffc04d', 1.9, 0); cal.add(at(halo, x, y, s.z + .3));
     const badge = new Mesh(new THREE.CircleGeometry(.17, 32), new THREE.MeshStandardMaterial({ roughness: .9, map: tex(160, 160, g => { g.fillStyle = s[4]; g.fillRect(0, 0, 160, 160); g.strokeStyle = '#fff4ee'; g.lineWidth = 12; g.beginPath(); g.arc(80, 80, 74, 0, 7); g.stroke(); g.fillStyle = '#fff4ee'; g.textAlign = 'center'; g.font = '88px Caprasimo, Georgia, serif'; g.fillText(d.n, 80, 111); }) }));
     badge.castShadow = true; badge.visible = false; cal.add(at(badge, x - w / 2 + .05, y - h / 2 + .07, s.z + .1));
-    const btn = document.createElement('button'); btn.onclick = () => tryOpen(d); $('doors').append(btn);
-    const o = { d, x, y, w, h, z: s.z, geo, front, back, halo, badge, btn, s, bend: -1, lit: null, wig: 0, N };
+    const btn = document.createElement('button'); btn.onclick = () => tryOpen(d); btn.onpointerdown = e => grab(d, e); btn.onpointerup = btn.onpointercancel = letGo; btn.oncontextmenu = e => e.preventDefault(); $('doors').append(btn);
+    const o = { d, x, y, w, h, z: s.z, geo, front, back, halo, badge, btn, s, bend: -1, lit: null, pull: 0, auto: 0, snap: -1, from: 0, N };
     o.set = v => { // curl the paper up from its bottom edge, hinge at the top
       if (Math.abs(v - o.bend) < 1e-4) return; o.bend = v;
       const p = geo.attributes.position, A = v * 2.95, k = lerp(1, .22, v), ds = h / N; let yy = 0, zz = 0;
@@ -1400,9 +1417,21 @@ function sam(o = {}) {
 
   function caption(d) { const q = pg ? d.more : d; $('when').textContent = nice(d.at); $('say').textContent = q.text || 'When we live together, we will…'; $('sub').textContent = q.sub || ''; $('sub').hidden = !q.sub; $('more').hidden = !d.more; $('more').textContent = pg ? 'Back to the first one' : 'One more inside'; }
   $('more').onclick = () => { if (T === END && !replay && !flip) { flip = 1; PT = END; root.add('swap'); } };
+  /* Tugging at a door that isn't due yet: hold it and the flap strains upward, let go and it snaps shut and a finger wags. */
+  const HOLD = 0;
+  const TUG = .63; let held = null, heldFor = 0, ignore = 0;
+  function grab(d, e) { if (dir || T > 0 || e.button || d.at <= midnight() || opened.has(d.date)) return; held = doors[d.i]; heldFor = 0; try { held.btn.setPointerCapture(e.pointerId); } catch {} }
+  function letGo() { const o = held; if (!o) return; held = null; if (heldFor < HOLD) return; ignore = performance.now() + 400; if (heldFor - HOLD < .32) o.auto = .32 - (heldFor - HOLD); else release(o); }
+  function release(o) { o.auto = 0; o.snap = 0; o.from = o.pull; o.pull = 0; }
+  let tskT; function tsk(o) {
+    const p = new THREE.Vector3(o.x, o.y, o.z).project(camera), el = $('tsk'), px = (p.x + 1) / 2 * vw, py = (1 - p.y) / 2 * vh; const qx = clamp(px, 46, vw - 46), m = vw < 520 ? 104 : 124; el.style.setProperty('--w', `${(clamp(qx, m, vw - m) - qx).toFixed(1)}px`); el.style.transform = `translate(${qx.toFixed(1)}px,${clamp(py, 90, vh - 90).toFixed(1)}px)`;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(tskT); tskT = setTimeout(() => el.classList.remove('on'), 2550); music.tsk();
+    const n = new Date(), days = Math.round((o.d.at - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5); note(days < 1 ? 'Not yet. This one opens at 6 this morning.' : days === 1 ? 'Not yet. This one opens tomorrow at 6 in the morning.' : `Not yet. This one opens on ${nice(o.d.at)}.`);
+  }
   function tryOpen(d) {
-    if (dir || T > 0) return; const o = doors[d.i];
-    if (!unlocked(d)) { o.wig = 1; const days = Math.round((d.at - midnight()) / 864e5); note(days === 1 ? 'Not yet. This one opens tomorrow.' : `Not yet. This one opens on ${nice(d.at)}.`); return; }
+    if (dir || T > 0 || performance.now() < ignore) return; const o = doors[d.i];
+    if (!unlocked(d)) { if (o.snap < 0) o.auto = .4; return; }
+    $('tsk').classList.remove('on');
     cur = o; poses(); standing = isOpen(d); replay = 0; snapped = false; pg = flip = 0; inner = build(d); renderer.compile(inner.scene, camera);
     caption(d);
     opened.add(d.date); remember(); o.seen = true; root.add('away'); $('note').classList.remove('on'); dir = 1; music.play(d.scene || 'calendar', standing ? .5 : 1.7);
@@ -1428,7 +1457,12 @@ function sam(o = {}) {
       let v = isOpen(o.d) && !(o === cur && !standing) ? OPEN : 0;
       if (o === cur) v = Math.max(v, inOut(seg(T, 1.15, 2.75)));
       else if (o.lit && !v && !calm) v = .035 + .035 * Math.sin(time * 2.2);
-      if (o.wig > 0) { o.wig = Math.max(0, o.wig - dt * 1.4); v = Math.max(v, Math.abs(Math.sin(o.wig * 9)) * .09 * o.wig); }
+      if (o === held) heldFor += dt;
+      if ((o === held && heldFor >= HOLD) || o.auto > 0) { // it gets harder the higher it goes, and trembles near the top
+        o.snap = -1; o.pull += (TUG - o.pull) * (1 - Math.exp(-dt * 2.7)); v = Math.max(v, o.pull + (calm ? 0 : Math.sin(time * 41) * .009 * seg(o.pull, .34, .6)));
+        if (o.auto > 0 && (o.auto -= dt) <= 0) release(o);
+      }
+      if (o.snap >= 0) { const was = o.snap, t = o.snap += dt, hop = (a, l, k) => t > a && t < a + l ? 4 * k * (t - a) / l * (1 - (t - a) / l) : 0; v = Math.max(v, t < .1 ? o.from * (1 - (t / .1) ** 2) : hop(.1, .17, o.from * .2) + hop(.27, .11, o.from * .07)); if (was < .1 && t >= .1) tsk(o); if (t > .4) o.snap = -1; }
       if (o.badge.visible !== isOpen(o.d)) { o.badge.visible = !o.badge.visible; sun.shadow.needsUpdate = true; }
       o.set(v); o.halo.material.opacity = o.lit && !isOpen(o.d) ? (.3 + .14 * Math.sin(time * 2.2)) * (1 - seg(T, .2, 1.2)) : 0; o.back.visible = !(o === cur && T > 1.1);
     }
